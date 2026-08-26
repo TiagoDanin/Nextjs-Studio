@@ -6,11 +6,13 @@
  * @dont     Import from CLI or UI; access filesystem
  */
 
-const LOCALE_REGEX = /\.([a-z]{2}(?:-[A-Z]{2})?)\.mdx$/;
+const LOCALE_REGEX = /\.([a-z]{2}(?:-[A-Z]{2})?)\.(?:mdx|json)$/;
 
 /**
  * Parses locale from a filename.
- * Supports `post.pt.mdx`, `post.en-US.mdx` patterns.
+ * Supports `post.pt.mdx`, `post.en-US.mdx` and `index.pt.json` patterns.
+ * The extension list is explicit: those are the only two the indexer reads,
+ * and a wildcard would read `data.br.txt` as a Brazilian variant.
  * Returns undefined for files without a locale suffix.
  */
 export function parseLocaleFromFilename(filename: string): string | undefined {

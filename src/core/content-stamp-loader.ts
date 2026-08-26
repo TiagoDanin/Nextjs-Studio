@@ -1,6 +1,6 @@
 /**
  * @context  Core layer — webpack loader at src/core/content-stamp-loader.ts
- * @does     Appends a hash of the contents directory to the studio server module
+ * @does     Appends a hash of the contents directory to project modules that read content
  * @depends  none
  * @do       Register through withStudio(); it is wired automatically in dev
  * @dont     Use in production builds; the stamp exists only to drive hot reload
@@ -18,6 +18,13 @@ interface LoaderContext {
 }
 
 const MAX_ENTRIES = 5_000;
+
+/**
+ * Only modules that pull in the package read content, so only they need the
+ * stamp. Matching the import string keeps every other file byte-identical and
+ * out of the rebuild.
+ */
+const PACKAGE_MARKER = "nextjs-studio";
 
 /**
  * Cheap fingerprint of the tree: path, size and mtime of every file. Reading the
@@ -67,14 +74,17 @@ function fingerprint(dir: string): string {
  * re-render when a server module hash actually changes, so without a stamp the
  * open tab keeps showing stale content.
  *
- * Appending the fingerprint makes the module change whenever the contents
- * directory does, which is what turns a save into a refresh.
+ * The stamp goes on the project's own modules, never on the studio package.
+ * Next compares hashes module by module inside each page chunk, and an installed
+ * dependency is split into a shared vendor chunk that no page chunk contains, so
+ * stamping the package changes a hash nobody is watching.
  */
 function contentStampLoader(this: LoaderContext, source: string): string {
   const options = this.getOptions?.() ?? (typeof this.query === "object" ? this.query : {});
   const dir = options.contentsDir;
 
   if (!dir) return source;
+  if (!source.includes(PACKAGE_MARKER)) return source;
 
   this.addContextDependency(dir);
 

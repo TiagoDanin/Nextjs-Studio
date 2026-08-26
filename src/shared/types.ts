@@ -48,6 +48,15 @@ export interface Collection {
 export interface StudioConfig {
   /** Per-collection configuration */
   collections?: Record<string, CollectionConfig>;
+  /**
+   * Locale of files that carry no locale suffix, e.g. `index.json` next to
+   * `index.pt.json`.
+   *
+   * Without it those entries have `locale: undefined`, so `.locale("en")`
+   * matches nothing and the default locale can only be selected by a
+   * frontmatter field. Set it and every locale is selected the same way.
+   */
+  defaultLocale?: string;
 }
 
 /**

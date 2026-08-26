@@ -6,7 +6,6 @@
  * @dont     Import from client components; this runs inside next.config only
  */
 
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONTENTS_DIR } from "../shared/constants.js";
@@ -14,30 +13,9 @@ import { CONTENTS_DIR } from "../shared/constants.js";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STAMP_LOADER = path.join(HERE, "content-stamp-loader.cjs");
 
-/**
- * The studio server entry, which every page reading content pulls in. Resolved
- * from this file instead of matched by name: with `yarn link` or `portal:` the
- * package lives outside node_modules, under whatever casing the clone has.
- */
-const SERVER_MODULE_PATHS = ((): string[] => {
-  const direct = path.join(HERE, "server.js");
-  try {
-    const real = fs.realpathSync(direct);
-    return real === direct ? [direct] : [direct, real];
-  } catch {
-    return [direct];
-  }
-})();
-
-const CASE_INSENSITIVE_FS = process.platform === "win32" || process.platform === "darwin";
-
-function isServerModule(resource: string): boolean {
-  if (!resource) return false;
-  const target = CASE_INSENSITIVE_FS ? resource.toLowerCase() : resource;
-  return SERVER_MODULE_PATHS.some(candidate =>
-    CASE_INSENSITIVE_FS ? candidate.toLowerCase() === target : candidate === target
-  );
-}
+/** Project sources the stamp can attach to. The loader then picks the ones that read content. */
+const SOURCE_FILES = /\.(?:[cm]?jsx?|[cm]?tsx?)$/;
+const INSTALLED_PACKAGES = /[\\/]node_modules[\\/]/;
 
 interface WebpackCompilation {
   contextDependencies: Set<string>;
@@ -52,18 +30,15 @@ interface WebpackCompiler {
 }
 
 interface WebpackModuleRule {
-  test: (resource: string) => boolean;
+  enforce: "pre";
+  test: RegExp;
+  exclude: RegExp;
   use: { loader: string; options: { contentsDir: string } }[];
-}
-
-interface WebpackSnapshot {
-  unmanagedPaths?: unknown[];
 }
 
 interface WebpackConfig {
   plugins?: unknown[];
   module?: { rules?: unknown[] };
-  snapshot?: WebpackSnapshot;
 }
 
 interface WebpackContext {
@@ -127,8 +102,9 @@ function warnIfTurbopack(): void {
  * outside the module graph, and saving one triggers no rebuild. The open tab
  * keeps showing stale content until a manual refresh.
  *
- * This wrapper adds the directory to the dev watcher, so saving a JSON or MDX
- * file recompiles the server and Next pushes a server-component change to the
+ * This wrapper adds the directory to the dev watcher and stamps a fingerprint of
+ * it onto the project modules that import the package, so saving a JSON or MDX
+ * file changes a page hash and Next pushes a server-component change to the
  * browser, the same as editing a source file.
  *
  * @example
@@ -158,24 +134,19 @@ export function withStudio<T extends StudioNextConfig>(
         result.plugins = result.plugins ?? [];
         result.plugins.push(new StudioWatchPlugin(dir));
 
-        // Puts the content fingerprint inside a module Next actually diffs.
+        // Puts the content fingerprint inside modules Next actually diffs: the
+        // project's own files. The loader narrows this down to the ones that
+        // import the package, and leaves everything else byte-identical.
         const stampRule: WebpackModuleRule = {
-          test: isServerModule,
+          enforce: "pre",
+          test: SOURCE_FILES,
+          exclude: INSTALLED_PACKAGES,
           use: [{ loader: STAMP_LOADER, options: { contentsDir: dir } }],
         };
 
         result.module = result.module ?? {};
         result.module.rules = result.module.rules ?? [];
         result.module.rules.push(stampRule);
-
-        // Next marks everything under node_modules as managed, meaning webpack
-        // assumes it never changes and skips rebuilding it. The stamped module
-        // has to stay rebuildable for the fingerprint to be picked up again.
-        result.snapshot = result.snapshot ?? {};
-        result.snapshot.unmanagedPaths = [
-          ...(result.snapshot.unmanagedPaths ?? []),
-          /[\\/]node_modules[\\/]nextjs-studio[\\/]/,
-        ];
       }
 
       return result;

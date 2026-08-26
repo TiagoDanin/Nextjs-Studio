@@ -11,12 +11,16 @@ import { CONTENTS_DIR } from "../shared/constants.js";
 import { FsAdapter } from "./fs-adapter.js";
 import { ContentIndex } from "./indexer.js";
 import { hasStore, setStore } from "./content-store.js";
+import { readDefaultLocaleSync } from "./config-loader.js";
 
 // Auto-initialize the content store synchronously on import
 if (!hasStore()) {
-  const dir = path.join(process.cwd(), CONTENTS_DIR);
+  const root = process.cwd();
+  const dir = path.join(root, CONTENTS_DIR);
   const index = new ContentIndex(new FsAdapter(dir));
-  index.buildSync();
+  // Only defaultLocale: the rest of the config is for the studio UI and the
+  // CLI, and loading it needs an async transpiler this context does not have.
+  index.buildSync({ defaultLocale: readDefaultLocaleSync(root) });
   setStore(index);
 
   // In dev mode, start a watcher so `queryCollection()` reflects edits without restart.

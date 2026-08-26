@@ -20,13 +20,20 @@ export class ContentIndex {
   private readonly entries = new Map<string, ContentEntry[]>();
   private readonly collections = new Map<string, Collection>();
   private readonly fs: IFsAdapter;
+  private defaultLocale: string | undefined;
 
   constructor(fsAdapter: IFsAdapter) {
     this.fs = fsAdapter;
   }
 
+  /** Locale stamped on files without a suffix. Undefined when unconfigured. */
+  getDefaultLocale(): string | undefined {
+    return this.defaultLocale;
+  }
+
   async build(config?: StudioConfig): Promise<void> {
     this.clear();
+    this.defaultLocale = config?.defaultLocale;
     const dirs = await this.fs.listDirectories(".");
 
     for (const dir of dirs) {
@@ -39,6 +46,7 @@ export class ContentIndex {
 
   buildSync(config?: StudioConfig): void {
     this.clear();
+    this.defaultLocale = config?.defaultLocale;
     const dirs = this.fs.listDirectoriesSync(".");
 
     for (const dir of dirs) {
@@ -109,9 +117,17 @@ export class ContentIndex {
       const entry = this.buildMdxEntry(collectionName, slug, fileName, content);
       this.updateEntry(collectionName, entry);
     } else {
-      const newEntries = this.buildJsonEntries(collectionName, slug, content);
+      const newEntries = this.buildJsonEntries(collectionName, slug, fileName, content);
+      const locale = this.resolveLocale(fileName);
+      const baseSlug = stripLocaleFromSlug(slug, parseLocaleFromFilename(fileName));
       const existing = this.entries.get(collectionName) ?? [];
-      const filtered = existing.filter((e) => !e.slug.startsWith(slug + "/") && e.slug !== slug);
+      // Scoped to this file's locale: without it, saving index.pt.json drops
+      // every entry that came from index.json.
+      const filtered = existing.filter(
+        (e) =>
+          e.locale !== locale ||
+          (!e.slug.startsWith(baseSlug + "/") && e.slug !== baseSlug),
+      );
       this.entries.set(collectionName, [...filtered, ...newEntries]);
       this.updateCollectionMeta(collectionName);
     }
@@ -137,8 +153,14 @@ export class ContentIndex {
       this.entries.set(collectionName, filtered);
       this.updateCollectionMeta(collectionName);
     } else {
+      const locale = this.resolveLocale(fileName);
+      const jsonSlug = stripLocaleFromSlug(baseSlug, parseLocaleFromFilename(fileName));
       const existing = this.entries.get(collectionName) ?? [];
-      const filtered = existing.filter((e) => !e.slug.startsWith(baseSlug + "/") && e.slug !== baseSlug);
+      const filtered = existing.filter(
+        (e) =>
+          e.locale !== locale ||
+          (!e.slug.startsWith(jsonSlug + "/") && e.slug !== jsonSlug),
+      );
       this.entries.set(collectionName, filtered);
       this.updateCollectionMeta(collectionName);
     }
@@ -178,7 +200,7 @@ export class ContentIndex {
       this.applyOrdering(entries, ordering);
     }
 
-    const schema = manualSchema ?? inferSchema(entries, collectionName);
+    const schema = manualSchema ?? inferSchema(this.schemaSource(entries), collectionName);
 
     this.entries.set(collectionName, entries);
     this.collections.set(collectionName, {
@@ -188,6 +210,16 @@ export class ContentIndex {
       basePath: dirName,
       schema,
     });
+  }
+
+  /**
+   * Entries a schema is inferred from. Translated variants would widen every
+   * inferred `select` with values that are the same option in another language.
+   */
+  private schemaSource(entries: ContentEntry[]): ContentEntry[] {
+    if (!this.defaultLocale) return entries;
+    const base = entries.filter((e) => e.locale === this.defaultLocale);
+    return base.length > 0 ? base : entries;
   }
 
   private indexCollectionSync(
@@ -204,7 +236,7 @@ export class ContentIndex {
       this.applyOrdering(entries, ordering);
     }
 
-    const schema = manualSchema ?? inferSchema(entries, collectionName);
+    const schema = manualSchema ?? inferSchema(this.schemaSource(entries), collectionName);
 
     this.entries.set(collectionName, entries);
     this.collections.set(collectionName, {
@@ -244,7 +276,7 @@ export class ContentIndex {
       if (ext === ".mdx") {
         entries.push(this.buildMdxEntry(collectionName, slug, fileName, content));
       } else if (ext === ".json") {
-        entries.push(...this.buildJsonEntries(collectionName, slug, content));
+        entries.push(...this.buildJsonEntries(collectionName, slug, fileName, content));
       }
     }
   }
@@ -277,15 +309,15 @@ export class ContentIndex {
       if (ext === ".mdx") {
         entries.push(this.buildMdxEntry(collectionName, slug, fileName, content));
       } else if (ext === ".json") {
-        entries.push(...this.buildJsonEntries(collectionName, slug, content));
+        entries.push(...this.buildJsonEntries(collectionName, slug, fileName, content));
       }
     }
   }
 
   private buildMdxEntry(collectionName: string, slug: string, fileName: string, content: string): ContentEntry {
     const parsed = parseMdx(content);
-    const locale = parseLocaleFromFilename(fileName);
-    const normalizedSlug = stripLocaleFromSlug(slug, locale);
+    const locale = this.resolveLocale(fileName);
+    const normalizedSlug = stripLocaleFromSlug(slug, parseLocaleFromFilename(fileName));
     return {
       collection: collectionName,
       slug: normalizedSlug,
@@ -296,23 +328,52 @@ export class ContentIndex {
     };
   }
 
-  private buildJsonEntries(collectionName: string, slug: string, content: string): ContentEntry[] {
+  /**
+   * A JSON file can carry a locale the same way an MDX file does:
+   * `index.pt.json` next to `index.json`.
+   *
+   * In an array collection the variant pairs with the base entry by slug, which
+   * without an explicit `slug` field means by position. Give entries a stable
+   * `slug` when the order is not part of the meaning.
+   */
+  private buildJsonEntries(
+    collectionName: string,
+    slug: string,
+    fileName: string,
+    content: string,
+  ): ContentEntry[] {
     const parsed = parseJson(content);
+    const locale = this.resolveLocale(fileName);
+    const baseSlug = stripLocaleFromSlug(slug, parseLocaleFromFilename(fileName));
 
     if (parsed.type === "json-array") {
       return parsed.entries.map((data, index) => {
         const entrySlug =
-          typeof data["slug"] === "string" ? slugify(data["slug"]) : `${slug}/${index}`;
+          typeof data["slug"] === "string" ? slugify(data["slug"]) : `${baseSlug}/${index}`;
         return {
           collection: collectionName,
           slug: entrySlug,
           path: `/${collectionName}/${entrySlug}`,
           data,
+          ...(locale ? { locale } : {}),
         };
       });
     }
 
-    return [{ collection: collectionName, slug, path: `/${collectionName}/${slug}`, data: parsed.data }];
+    return [
+      {
+        collection: collectionName,
+        slug: baseSlug,
+        path: `/${collectionName}/${baseSlug}`,
+        data: parsed.data,
+        ...(locale ? { locale } : {}),
+      },
+    ];
+  }
+
+  /** Locale from the filename, falling back to the configured default. */
+  private resolveLocale(fileName: string): string | undefined {
+    return parseLocaleFromFilename(fileName) ?? this.defaultLocale;
   }
 
   private async readOrdering(orderPath: string): Promise<string[] | null> {
@@ -354,7 +415,10 @@ export class ContentIndex {
     if (entries.length === 0) return "mdx";
     const first = entries[0];
     if (first.body !== undefined) return "mdx";
-    if (entries.length === 1 && !first.slug.includes("/")) return "json-object";
+    // Counted by slug, not by entry: `index.json` plus `index.pt.json` is one
+    // object in two languages, not an array of two.
+    const distinctSlugs = new Set(entries.map((e) => e.slug));
+    if (distinctSlugs.size === 1 && !first.slug.includes("/")) return "json-object";
     return "json-array";
   }
 }

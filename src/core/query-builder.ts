@@ -105,12 +105,29 @@ export class QueryBuilder<T = Record<string, unknown>> {
     return this.limit(1).all()[0];
   }
 
+  /**
+   * The single entry of a singleton collection.
+   *
+   * Once a collection has a translated variant there is more than one entry,
+   * and a caller that did not ask for a locale would otherwise get whichever
+   * file the scanner reached first. The default locale wins that tie, so
+   * `queryCollection("about").one()` keeps meaning the untranslated original
+   * and every other language is reached through `.locale(code)`.
+   */
   one(): T {
-    const result = this.limit(1).all()[0];
-    if (result === undefined) {
+    const entries = this.all();
+    if (entries.length === 0) {
       throw new Error(`Collection "${this.collectionName}" is empty — expected exactly one entry.`);
     }
-    return result;
+    if (this._locale !== undefined || entries.length === 1) return entries[0];
+
+    const defaultLocale = getStore().getDefaultLocale();
+    if (defaultLocale === undefined) return entries[0];
+
+    const preferred = (entries as { locale?: string }[]).findIndex(
+      (entry) => entry.locale === defaultLocale,
+    );
+    return preferred >= 0 ? entries[preferred] : entries[0];
   }
 
   count(): number {
