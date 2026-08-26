@@ -14,6 +14,7 @@ import { installContentWatcherBridge } from "@cli/adapters/content-watcher-bridg
 import { loadConfigFromPath } from "@core/config-loader";
 import { loadComponentRegistry } from "@core/component-registry";
 import { writeJsonFile, writeMdxEntries } from "@core/content-writer.js";
+import { parseLocaleFromFilename } from "@core/locale-parser";
 import { inferSchema } from "@core/schema-inferrer.js";
 import { fieldLabel } from "@shared/field-utils.js";
 import { FsAdapter } from "@core/fs-adapter";
@@ -51,10 +52,46 @@ function countFormSections(data: Record<string, unknown>): number {
   return (hasFlatEntries ? 1 : 0) + objectCount;
 }
 
+/**
+ * Pairs each `.json` file of a collection with the locale it carries.
+ * `index.pt.json` reads its locale from the suffix; `index.json` takes the
+ * configured default, matching how the indexer stamps entries.
+ */
+function mapJsonFilesToLocales(files: string[], defaultLocale?: string): LocaleFile[] {
+  return files
+    .filter((file) => file.endsWith(".json"))
+    .map((filePath) => {
+      const locale = parseLocaleFromFilename(filePath) ?? defaultLocale;
+      return locale ? { locale, filePath } : { filePath };
+    })
+    .sort((a, b) => {
+      // The default locale leads, the rest alphabetically, so the UI tab order
+      // is stable regardless of how the filesystem listed the directory.
+      if (a.locale === defaultLocale) return -1;
+      if (b.locale === defaultLocale) return 1;
+      return (a.locale ?? "").localeCompare(b.locale ?? "");
+    });
+}
+
 export interface CollectionEntriesResult {
   collection: CollectionSummary;
   entries: SerializableEntry[];
   rawJson: string;
+  /** File backing the default locale — kept for callers that ignore i18n. */
+  filePath: string;
+  /**
+   * Every JSON file of the collection paired with the locale it carries.
+   * `index.json` + `index.pt.json` yields two entries; a save must target the
+   * file of the locale being edited, never `filePath`.
+   */
+  localeFiles: LocaleFile[];
+  /** `defaultLocale` from studio.config.ts, when set. */
+  defaultLocale?: string;
+}
+
+export interface LocaleFile {
+  /** Undefined when the file has no suffix and no `defaultLocale` is configured. */
+  locale?: string;
   filePath: string;
 }
 
@@ -109,7 +146,12 @@ export async function getCollectionEntries(
 
     const fs = new FsAdapter(contentsDir);
     const files = await fs.listFiles(col.basePath);
-    const jsonFile = files.find((file) => file.endsWith(".json"));
+    const localeFiles = mapJsonFilesToLocales(files, config.defaultLocale);
+    // The default-locale file, falling back to the first one so single-file
+    // collections keep working when no `defaultLocale` is configured.
+    const jsonFile =
+      localeFiles.find((file) => file.locale === config.defaultLocale)?.filePath ??
+      localeFiles[0]?.filePath;
 
     let rawJson = "";
     let filePath = "";
@@ -119,7 +161,13 @@ export async function getCollectionEntries(
     }
 
     // Use the manual schema from studio.config.ts when available, falling back to inference.
-    const schema = col.schema ?? inferSchema(entries, col.name);
+    // Translated variants are excluded from inference: they would widen every
+    // inferred `select` with the same option spelled in another language.
+    const schemaSource = config.defaultLocale
+      ? entries.filter((e) => e.locale === config.defaultLocale)
+      : entries;
+    const schema =
+      col.schema ?? inferSchema(schemaSource.length > 0 ? schemaSource : entries, col.name);
     // Ensure every field has a resolved label so consumers never need to compute it.
     const fields: FieldDefinition[] = schema.fields.map((field) => ({
       ...field,
@@ -140,13 +188,15 @@ export async function getCollectionEntries(
         path: entry.path,
         filePath: col.type === "mdx"
           ? fs.join(col.basePath, entry.locale ? `${entry.slug}.${entry.locale}.mdx` : `${entry.slug}.mdx`)
-          : "",
+          : (localeFiles.find((file) => file.locale === entry.locale)?.filePath ?? filePath),
         body: entry.body,
         data: entry.data,
         locale: entry.locale,
       })),
       rawJson,
       filePath,
+      localeFiles,
+      ...(config.defaultLocale ? { defaultLocale: config.defaultLocale } : {}),
     };
   } catch {
     return null;
@@ -255,6 +305,58 @@ export async function createLocaleVariant(
     const frontmatter = seed ? { ...seed.data } : {};
 
     await writeMdxEntries(fs, [{ filePath, frontmatter, body: "" }]);
+    await store.reindexFile(filePath);
+    return { success: true, filePath };
+  } catch (error) {
+    return { success: false, error: String(error) };
+  }
+}
+
+/**
+ * Creates a JSON locale variant of a collection by copying the default-locale
+ * file to `<name>.<locale>.json`.
+ *
+ * The content is seeded rather than emptied: a translator edits values in place,
+ * and an array variant only pairs with the base entries when the rows line up.
+ */
+export async function createJsonLocaleVariant(
+  collectionName: string,
+  locale: string,
+): Promise<{ success: boolean; error?: string; filePath?: string }> {
+  try {
+    const contentsDir = getContentsDir();
+    const config = await loadConfigForUI();
+    const store = await ensureContentLoaded(new FsAdapter(contentsDir), config);
+    const col = store.getCollections().find((c) => c.name === collectionName);
+    if (!col) return { success: false, error: "Collection not found" };
+    if (col.type === "mdx") {
+      return { success: false, error: "MDX variants are created per entry" };
+    }
+
+    const fs = new FsAdapter(contentsDir);
+    const localeFiles = mapJsonFilesToLocales(
+      await fs.listFiles(col.basePath),
+      config.defaultLocale,
+    );
+    if (localeFiles.some((file) => file.locale === locale)) {
+      return { success: false, error: "Variant already exists" };
+    }
+
+    const seed =
+      localeFiles.find((file) => file.locale === config.defaultLocale) ?? localeFiles[0];
+    if (!seed) return { success: false, error: "No JSON file to copy from" };
+
+    // Strip the seed's own locale suffix before appending the new one, so
+    // `index.pt.json` seeds `index.es.json` and not `index.pt.es.json`.
+    const seedLocale = parseLocaleFromFilename(seed.filePath);
+    const base = seed.filePath.replace(seedLocale ? `.${seedLocale}.json` : ".json", "");
+    const filePath = `${base}.${locale}.json`;
+
+    if (await fs.exists(filePath)) {
+      return { success: false, error: "Variant already exists" };
+    }
+
+    await writeJsonFile(fs, filePath, (await fs.readFile(seed.filePath)).trimEnd());
     await store.reindexFile(filePath);
     return { success: true, filePath };
   } catch (error) {
