@@ -46,6 +46,17 @@ JSON files containing a single object render as a sectioned form:
 - Add field / add section buttons
 - Field type detection (boolean, number, date, email, URL, select, etc.)
 
+## Locale Variants
+
+Both views support locale variants named like MDX entries — `index.json` alongside `index.pt.json`:
+
+- The toolbar shows a locale switcher; `+` creates a new variant by copying the default-locale file.
+- The sheet filters to the selected locale; the form swaps its contents in place.
+- Saving writes to the file of the selected locale only.
+- Array rows pair across locales by `slug`, or by position when rows carry no `slug`.
+
+See [i18n](../reference/i18n.md) for the full convention and the `defaultLocale` setting.
+
 ## Keyboard Shortcuts
 
 - `Ctrl+S` / `Cmd+S` — Save

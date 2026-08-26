@@ -86,11 +86,13 @@ extractFrontmatterTokens("By {frontmatter.author}");
 
 ### `parseLocaleFromFilename(filename)`
 
-Extracts locale code from a filename. Returns `undefined` for files without a locale suffix.
+Extracts locale code from a filename. Handles both `.mdx` and `.json`; returns `undefined` for files without a locale suffix.
 
 ```ts
-parseLocaleFromFilename("post.pt.mdx"); // "pt"
-parseLocaleFromFilename("post.mdx");    // undefined
+parseLocaleFromFilename("post.pt.mdx");  // "pt"
+parseLocaleFromFilename("index.pt.json") // "pt"
+parseLocaleFromFilename("post.mdx");     // undefined
+parseLocaleFromFilename("data.br.txt");  // undefined — only .mdx and .json
 ```
 
 ### `stripLocaleFromSlug(slug, locale)`

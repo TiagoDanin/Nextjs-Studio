@@ -349,7 +349,8 @@ export async function createJsonLocaleVariant(
     // Strip the seed's own locale suffix before appending the new one, so
     // `index.pt.json` seeds `index.es.json` and not `index.pt.es.json`.
     const seedLocale = parseLocaleFromFilename(seed.filePath);
-    const base = seed.filePath.replace(seedLocale ? `.${seedLocale}.json` : ".json", "");
+    const suffix = seedLocale ? `.${seedLocale}.json` : ".json";
+    const base = seed.filePath.slice(0, seed.filePath.length - suffix.length);
     const filePath = `${base}.${locale}.json`;
 
     if (await fs.exists(filePath)) {

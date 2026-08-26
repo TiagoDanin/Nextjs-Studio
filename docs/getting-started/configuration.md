@@ -11,6 +11,9 @@ Create `studio.config.ts` at your project root to add schemas or sync scripts.
 import type { StudioConfig } from "nextjs-studio";
 
 const config: StudioConfig = {
+  // Locale stamped on files without a suffix (e.g. `index.json` next to
+  // `index.pt.json`). Optional — see [i18n](../reference/i18n.md).
+  defaultLocale: "en",
   collections: {
     blog: {
       schema: {
@@ -31,6 +34,13 @@ const config: StudioConfig = {
 
 export default config;
 ```
+
+## Top-level options
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `collections` | `Record<string, CollectionConfig>` | Per-collection settings (see below) |
+| `defaultLocale` | `string` | Locale of files without a locale suffix. Lets `.locale(code)` select them and keeps translated variants out of schema inference. See [i18n](../reference/i18n.md) |
 
 ## Collection options
 

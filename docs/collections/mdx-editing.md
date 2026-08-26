@@ -49,7 +49,7 @@ contents/blog/
   hello-world.es.mdx    # Spanish
 ```
 
-Use `queryCollection("blog").locale("pt").all()` to query by locale.
+Use `queryCollection("blog").locale("pt").all()` to query by locale. The editor's toolbar has a locale switcher with a `+` to create a variant, seeded with the default-locale frontmatter. JSON collections follow the same convention — see [i18n](../reference/i18n.md).
 
 ## Keyboard Shortcuts
 

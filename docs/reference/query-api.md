@@ -103,11 +103,14 @@ queryCollection("blog").excludeDrafts().all();
 
 ### `.locale(code)`
 
-Filter entries by locale code (parsed from filename, e.g. `post.pt.mdx` → `"pt"`).
+Filter entries by locale code (parsed from filename, e.g. `post.pt.mdx` or `index.pt.json` → `"pt"`).
 
 ```ts
 queryCollection("blog").locale("pt").all();
+queryCollection("about").locale("pt").one();
 ```
+
+Files without a locale suffix match only when `defaultLocale` is set in `studio.config.ts` — see [i18n](./i18n.md).
 
 ---
 
