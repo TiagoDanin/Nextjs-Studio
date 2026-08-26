@@ -29,6 +29,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ArrowUpDown, Pencil, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { entryHref } from "@/lib/entry-href";
 import { keyLabel } from "@shared/field-utils";
 import { SheetRowInspector } from "./sheet-row-inspector";
 
@@ -42,6 +43,7 @@ export function SheetTable() {
   const collectionName = useEditorStore((s) => s.collectionName);
   const fieldDefs = useEditorStore((s) => s.fieldDefs);
   const rowSlugs = useEditorStore((s) => s.rowSlugs);
+  const rowLocale = useEditorStore((s) => s.rowLocale);
   const sortBy = useEditorStore((s) => s.sortBy);
   const selectRow = useEditorStore((s) => s.selectRow);
   const deleteRow = useEditorStore((s) => s.deleteRow);
@@ -115,9 +117,7 @@ export function SheetTable() {
                   className="h-7 w-7 text-muted-foreground hover:text-foreground"
                   onClick={(e) => {
                     e.stopPropagation();
-                    router.push(
-                      `/collection/${collectionName}/${rowSlugs[row.index] ?? ""}`,
-                    );
+                    router.push(entryHref(collectionName, rowSlugs[row.index] ?? "", rowLocale));
                   }}
                 >
                   <Pencil className="h-3.5 w-3.5" />
@@ -140,7 +140,7 @@ export function SheetTable() {
         size: isMdx ? 72 : 40,
       },
     ],
-    [columnKeys, sortColumn, sortDirection, sortBy, deleteRow, isMdx, collectionName, rowSlugs, router, fieldDefs],
+    [columnKeys, sortColumn, sortDirection, sortBy, deleteRow, isMdx, collectionName, rowSlugs, rowLocale, router, fieldDefs],
   );
 
   const table = useReactTable({

@@ -28,7 +28,7 @@ export default async function CollectionPage({
 
   if (!result) notFound();
 
-  const { collection, entries, filePath } = result;
+  const { collection, entries, filePath, localeFiles, defaultLocale } = result;
 
   // Group entries by base slug — prefer the default locale entry as the
   // sidebar representative, and collect all available locale variants.
@@ -77,6 +77,8 @@ export default async function CollectionPage({
             entries={entries}
             filePath={filePath}
             hasSync={!!scripts.sync}
+            localeFiles={localeFiles}
+            defaultLocale={defaultLocale}
           />
         )}
         {collection.type === "json-object" && (
@@ -85,6 +87,13 @@ export default async function CollectionPage({
             data={entries[0]?.data ?? {}}
             filePath={filePath}
             hasSync={!!scripts.sync}
+            // One entry per locale file: `index.json` and every `index.<locale>.json`.
+            localeVariants={entries.map((entry) => ({
+              ...(entry.locale ? { locale: entry.locale } : {}),
+              filePath: entry.filePath || filePath,
+              data: entry.data,
+            }))}
+            defaultLocale={defaultLocale}
           />
         )}
       </main>

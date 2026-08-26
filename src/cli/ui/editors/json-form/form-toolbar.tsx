@@ -15,13 +15,29 @@ import { Button } from "@/components/ui/button";
 import { RefreshCw } from "lucide-react";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { toast } from "@/components/ui/toast";
+import { LocaleSwitcher } from "@/components/locale-switcher";
 
 interface Props {
   collectionName: string;
   hasSync?: boolean;
+  /** Locale labels to switch between; `default` for the unsuffixed file. */
+  locales?: string[];
+  selectedLocale?: string;
+  onLocaleChange?: (locale: string) => void;
+  /** Omit to hide the "add variant" button. */
+  onCreateLocale?: (locale: string) => Promise<{ success: boolean; error?: string }>;
+  onLocaleCreated?: (locale: string) => void;
 }
 
-export function FormToolbar({ collectionName, hasSync }: Props) {
+export function FormToolbar({
+  collectionName,
+  hasSync,
+  locales,
+  selectedLocale,
+  onLocaleChange,
+  onCreateLocale,
+  onLocaleCreated,
+}: Props) {
   const isDirty = useEditorStore((s) => s.isDirty);
   const filePath = useEditorStore((s) => s.filePath);
   const getSerializedJson = useEditorStore((s) => s.getSerializedJson);
@@ -80,6 +96,15 @@ export function FormToolbar({ collectionName, hasSync }: Props) {
         )}
       </div>
       <div className="flex items-center gap-1.5">
+        {locales && locales.length > 0 && (
+          <LocaleSwitcher
+            locales={locales}
+            current={selectedLocale ?? locales[0]}
+            onSelect={(locale) => onLocaleChange?.(locale)}
+            onCreate={onCreateLocale}
+            onCreated={onLocaleCreated}
+          />
+        )}
         {hasSync && (
           <Button
             variant="outline"

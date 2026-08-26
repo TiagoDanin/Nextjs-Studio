@@ -16,16 +16,29 @@ import { Plus, RefreshCw, Columns3 } from "lucide-react";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { toast } from "@/components/ui/toast";
 import { keyLabel } from "@shared/field-utils";
+import { LocaleSwitcher } from "@/components/locale-switcher";
 
 interface Props {
   collectionName: string;
   hasSync?: boolean;
-  locales?: Array<string | undefined>;
-  selectedLocale?: string | undefined;
-  onLocaleChange?: (locale: string | undefined) => void;
+  /** Locale labels to switch between; `default` for the unsuffixed file. */
+  locales?: string[];
+  selectedLocale?: string;
+  onLocaleChange?: (locale: string) => void;
+  /** Omit to hide the "add variant" button (MDX creates variants per entry). */
+  onCreateLocale?: (locale: string) => Promise<{ success: boolean; error?: string }>;
+  onLocaleCreated?: (locale: string) => void;
 }
 
-export function SheetToolbar({ collectionName, hasSync, locales, selectedLocale, onLocaleChange }: Props) {
+export function SheetToolbar({
+  collectionName,
+  hasSync,
+  locales,
+  selectedLocale,
+  onLocaleChange,
+  onCreateLocale,
+  onLocaleCreated,
+}: Props) {
   const isDirty = useEditorStore((s) => s.isDirty);
   const filePath = useEditorStore((s) => s.filePath);
   const isMdx = useEditorStore((s) => s.isMdx);
@@ -88,26 +101,14 @@ export function SheetToolbar({ collectionName, hasSync, locales, selectedLocale,
         )}
       </div>
       <div className="flex items-center gap-1.5">
-        {locales && locales.length > 1 && (
-          <div className="flex items-center rounded-md border overflow-hidden">
-            {locales.map((locale) => {
-              const label = locale ?? "default";
-              const isActive = locale === selectedLocale;
-              return (
-                <button
-                  key={label}
-                  onClick={() => onLocaleChange?.(locale)}
-                  className={`h-7 px-2.5 text-xs font-medium transition-colors ${
-                    isActive
-                      ? "bg-foreground text-background"
-                      : "bg-transparent text-foreground/60 hover:text-foreground"
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
+        {locales && locales.length > 0 && (
+          <LocaleSwitcher
+            locales={locales}
+            current={selectedLocale ?? locales[0]}
+            onSelect={(locale) => onLocaleChange?.(locale)}
+            onCreate={onCreateLocale}
+            onCreated={onLocaleCreated}
+          />
         )}
         <ColumnVisibilityToggle />
         {hasSync && (

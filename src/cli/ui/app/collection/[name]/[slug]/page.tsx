@@ -13,6 +13,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { MdxEditor } from "@/editors/mdx-editor/mdx-editor";
 import { JsonFormEditor } from "@/editors/json-form/json-form-editor";
 import { getCollections, getMdxEntry, getCollectionEntries, getCollectionScripts, getComponentRegistry } from "@/actions/collections";
+import { DEFAULT_LOCALE_LABEL } from "@/lib/locale";
 
 export const dynamic = "force-dynamic";
 
@@ -39,8 +40,25 @@ export default async function EntryEditPage({
       getCollectionScripts(name),
     ]);
     const allEntries = collectionResult?.entries ?? [];
-    const index = allEntries.findIndex((e) => e.slug === slug);
+    // A row lives in one file per locale. Saving rewrites the whole array, so
+    // the rows around it must come from the same file the row does — mixing
+    // locales here would write translations into the default-locale file.
+    const activeLocale = locale ?? collectionResult?.defaultLocale;
+    const localeEntries = activeLocale
+      ? allEntries.filter((e) => e.locale === activeLocale)
+      : allEntries.filter((e) => e.locale === undefined);
+    const rows = localeEntries.length > 0 ? localeEntries : allEntries;
+    const index = rows.findIndex((e) => e.slug === slug);
     if (!collectionResult || index === -1) notFound();
+
+    // Locales this row exists in, so the switcher offers only real targets.
+    const rowLocales = Array.from(
+      new Set(
+        allEntries
+          .filter((e) => e.slug === slug)
+          .map((e) => e.locale ?? DEFAULT_LOCALE_LABEL),
+      ),
+    ).sort();
 
     return (
       <>
@@ -48,10 +66,20 @@ export default async function EntryEditPage({
         <main className="studio-main">
           <JsonFormEditor
             collection={collectionResult.collection}
-            data={allEntries[index].data}
-            filePath={collectionResult.filePath}
+            data={rows[index].data}
+            filePath={rows[index].filePath || collectionResult.filePath}
             hasSync={!!scripts.sync}
-            arrayContext={{ allRows: allEntries.map((e) => e.data), index }}
+            arrayContext={{ allRows: rows.map((e) => e.data), index }}
+            {...(rowLocales.length > 1
+              ? {
+                  rowLocaleNav: {
+                    locales: rowLocales,
+                    current: rows[index].locale ?? DEFAULT_LOCALE_LABEL,
+                    slug,
+                  },
+                }
+              : {})}
+            defaultLocale={collectionResult.defaultLocale}
           />
         </main>
       </>

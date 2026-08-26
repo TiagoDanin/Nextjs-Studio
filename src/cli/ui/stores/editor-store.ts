@@ -38,6 +38,11 @@ interface EditorState {
   rowFilePaths: string[];
   rowBodies: string[];
   rowSlugs: string[];
+  /**
+   * Locale the sheet is currently filtered to, appended to row edit links so a
+   * row opens (and saves) the same locale file the sheet is showing.
+   */
+  rowLocale: string | null;
 
   // Form state
   formData: Record<string, unknown>;
@@ -56,6 +61,7 @@ interface EditorState {
     mdxSources?: { slug: string; filePath: string; body: string }[],
     fields?: FieldDefinition[],
     slugs?: string[],
+    rowLocale?: string,
   ) => void;
   initForm: (
     collectionName: string,
@@ -118,12 +124,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   rowFilePaths: [],
   rowBodies: [],
   rowSlugs: [],
+  rowLocale: null,
 
   formData: {},
   expandedSections: [],
   arrayContext: null,
 
-  initSheet: (collectionName, filePath, rows, mdxSources, fields, slugs) => {
+  initSheet: (collectionName, filePath, rows, mdxSources, fields, slugs, rowLocale) => {
     // Restore persisted column visibility from localStorage
     let visibleColumns = new Set<string>();
     let hasCustomVisibility = false;
@@ -160,6 +167,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       // MDX carries its own slugs; non-MDX collections may pass `slugs` so rows
       // can still be opened on a dedicated edit screen.
       rowSlugs: mdxSources?.map((source) => source.slug) ?? slugs ?? [],
+      rowLocale: rowLocale ?? null,
       arrayContext: null,
       isDirty: false,
       isSaving: false,

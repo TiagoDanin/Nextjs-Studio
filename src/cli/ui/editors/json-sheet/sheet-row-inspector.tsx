@@ -29,6 +29,7 @@ import {
   isImagePath,
   getDateInputType,
 } from "@/lib/field-helpers";
+import { entryHref } from "@/lib/entry-href";
 
 const RichTextField = dynamic(
   () => import("../json-form/rich-text-field").then((m) => m.RichTextField),
@@ -58,6 +59,7 @@ export function SheetRowInspector({ rowIndex }: Props) {
   const fieldDefs = useEditorStore((s) => s.fieldDefs);
   const collectionName = useEditorStore((s) => s.collectionName);
   const rowSlugs = useEditorStore((s) => s.rowSlugs);
+  const rowLocale = useEditorStore((s) => s.rowLocale);
 
   if (!rows[rowIndex]) return null;
 
@@ -670,7 +672,7 @@ export function SheetRowInspector({ rowIndex }: Props) {
               size="icon"
               className="h-7 w-7 text-muted-foreground hover:text-foreground"
               title="Edit entry"
-              onClick={() => router.push(`/collection/${collectionName}/${encodeURIComponent(rowSlugs[rowIndex])}`)}
+              onClick={() => router.push(entryHref(collectionName, rowSlugs[rowIndex], rowLocale))}
             >
               <Pencil className="h-3.5 w-3.5" />
             </Button>

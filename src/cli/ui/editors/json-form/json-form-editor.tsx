@@ -8,7 +8,8 @@
  * @dont     Put individual field rendering here — that belongs in form-field.tsx
  */
 
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useEditorStore } from "@/stores/editor-store";
 import { FormToolbar } from "./form-toolbar";
 import { FormSection } from "./form-section";
@@ -18,6 +19,9 @@ import { FormAddSection } from "./form-add-section";
 import { MediaPicker } from "@/editors/media-picker/media-picker";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { keyLabel } from "@shared/field-utils";
+import { localeLabel as toLabel } from "@/lib/locale";
+import { createJsonLocaleVariant } from "@/actions/collections";
+import { entryHref } from "@/lib/entry-href";
 import type { CollectionSummary } from "@/actions/collections";
 
 interface Props {
@@ -30,7 +34,28 @@ interface Props {
    * whole json-object collection. Saving rewrites the full array.
    */
   arrayContext?: { allRows: Record<string, unknown>[]; index: number };
+  /**
+   * Locale variants of a json-object collection — `index.json` plus every
+   * `index.<locale>.json`. Switching swaps the form contents in place and
+   * retargets the save; the `data`/`filePath` props are the fallback when the
+   * collection has no variants.
+   */
+  localeVariants?: LocaleVariant[];
+  /**
+   * Locales the current array row exists in. Switching navigates, because each
+   * locale is a different file the page has to load.
+   */
+  rowLocaleNav?: { locales: string[]; current: string; slug: string };
+  /** `defaultLocale` from studio.config.ts, preselected when present. */
+  defaultLocale?: string;
 }
+
+export interface LocaleVariant {
+  locale?: string;
+  filePath: string;
+  data: Record<string, unknown>;
+}
+
 
 type DisplaySection =
   | { kind: "flat"; entries: [string, unknown][] }
@@ -89,29 +114,85 @@ function buildSections(data: Record<string, unknown>): DisplaySection[] {
   return sections;
 }
 
-export function JsonFormEditor({ collection, data, filePath, hasSync, arrayContext }: Props) {
+export function JsonFormEditor({
+  collection,
+  data,
+  filePath,
+  hasSync,
+  arrayContext,
+  localeVariants,
+  rowLocaleNav,
+  defaultLocale,
+}: Props) {
   const initForm = useEditorStore((s) => s.initForm);
   const initArrayRow = useEditorStore((s) => s.initArrayRow);
   const formData = useEditorStore((s) => s.formData);
   const fieldDefs = useEditorStore((s) => s.fieldDefs);
   const reorderSection = useEditorStore((s) => s.reorderSection);
+  const router = useRouter();
+
+  const variantLabels = useMemo(
+    () => (localeVariants ?? []).map((variant) => toLabel(variant.locale)),
+    [localeVariants],
+  );
+  const initialLocale = toLabel(defaultLocale);
+  const [selectedLocale, setSelectedLocale] = useState(
+    variantLabels.includes(initialLocale) ? initialLocale : variantLabels[0] ?? initialLocale,
+  );
+
+  // A variant created from the toolbar arrives on the next render; keep the
+  // selection valid when the available locales change under it.
+  useEffect(() => {
+    if (variantLabels.length > 0 && !variantLabels.includes(selectedLocale)) {
+      setSelectedLocale(variantLabels[0]);
+    }
+  }, [variantLabels, selectedLocale]);
+
+  const activeVariant = localeVariants?.find(
+    (variant) => toLabel(variant.locale) === selectedLocale,
+  );
+  const activeData = activeVariant?.data ?? data;
+  const activeFilePath = activeVariant?.filePath ?? filePath;
 
   const arrayRows = arrayContext?.allRows;
   const arrayIndex = arrayContext?.index;
   useEffect(() => {
     if (arrayRows && arrayIndex !== undefined) {
-      initArrayRow(collection.name, filePath, arrayRows, arrayIndex, collection.fields);
+      initArrayRow(collection.name, activeFilePath, arrayRows, arrayIndex, collection.fields);
     } else {
-      initForm(collection.name, filePath, data, collection.fields);
+      initForm(collection.name, activeFilePath, activeData, collection.fields);
     }
-  }, [collection.name, filePath, data, collection.fields, arrayRows, arrayIndex, initForm, initArrayRow]);
+  }, [collection.name, activeFilePath, activeData, collection.fields, arrayRows, arrayIndex, initForm, initArrayRow]);
 
   const sections = buildSections(formData);
   const primaryRichTextField = getPrimaryRichTextField(formData, fieldDefs);
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <FormToolbar collectionName={collection.name} hasSync={hasSync} />
+      <FormToolbar
+        collectionName={collection.name}
+        hasSync={hasSync}
+        locales={rowLocaleNav ? rowLocaleNav.locales : variantLabels}
+        selectedLocale={rowLocaleNav ? rowLocaleNav.current : selectedLocale}
+        onLocaleChange={(locale) => {
+          if (rowLocaleNav) {
+            router.push(entryHref(collection.name, rowLocaleNav.slug, locale));
+            return;
+          }
+          setSelectedLocale(locale);
+        }}
+        // A row belongs to an array file the collection editor owns; new
+        // variants are created there, not from a single row.
+        onCreateLocale={
+          rowLocaleNav
+            ? undefined
+            : (locale) => createJsonLocaleVariant(collection.name, locale)
+        }
+        onLocaleCreated={(locale) => {
+          setSelectedLocale(locale);
+          router.refresh();
+        }}
+      />
       <ScrollArea className="studio-canvas">
         <div className="h-full w-full px-4 py-4 md:px-6">
           <div className="studio-surface flex min-h-full flex-col gap-6 p-6">
